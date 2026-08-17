@@ -51,8 +51,19 @@ function loadState(){
     const raw = localStorage.getItem(STORAGE_KEY);
     if(!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    return Object.assign(defaultState(), parsed);
+    const merged = Object.assign(defaultState(), parsed);
+    migrateState(merged);
+    return merged;
   }catch(e){ console.error('تعذر قراءة البيانات المحفوظة', e); return defaultState(); }
+}
+/* توافق مع بيانات قديمة: تحويل درس بيوم واحد (day) لصيغة أيام متعددة (days) */
+function migrateState(s){
+  (s.lessons||[]).forEach(l=>{
+    if(l.days == null){
+      l.days = (l.day!=null) ? [l.day] : [];
+      delete l.day;
+    }
+  });
 }
 function saveState(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -300,7 +311,8 @@ function entityListHtml(kind){
 function entityCard(kind, it){
   let title='', meta='';
   if(kind==='lessons'){
-    title = `${it.subject} — ${DAY_NAMES[it.day]}`;
+    const daysLabel = (it.days||[]).map(d=>DAY_NAMES[d]).join('، ') || '—';
+    title = `${it.subject} — ${daysLabel}`;
     meta = `${it.startTime}–${it.endTime} · ${it.type} ${it.teacher?('· م/ '+it.teacher):''}`;
   } else if(kind==='lectures'){
     const remaining = Math.max(0, (it.totalDuration||0) - (it.watchedDuration||0));
@@ -495,11 +507,16 @@ function buildEntityForm(kind, ex){
     <div class="field"><label>اسم المادة</label><input required type="text" id="ef-subject" value="${escapeHtml(ex.subject||'')}"></div>
     <div class="field"><label>اسم المدرس</label><input type="text" id="ef-teacher" value="${escapeHtml(ex.teacher||'')}"></div>
     <div class="field"><label>نوع الدرس</label><select id="ef-type">${LESSON_TYPES.map(t=>`<option ${ex.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
-    <div class="field"><label>اليوم</label><select id="ef-day">${DAY_NAMES.map((d,i)=>`<option value="${i}" ${ex.day===i?'selected':''}>${d}</option>`).join('')}</select></div>
+    <div class="field"><label>أيام الدرس <span class="sub-label">(اختار أكتر من يوم لو بيتكرر بنفس المعاد)</span></label>
+      <div class="chip-group" id="ef-days">
+        ${DAY_NAMES.map((d,i)=>`<div class="chip ${(ex.days||[]).includes(i)?'selected':''}" data-day="${i}">${d}</div>`).join('')}
+      </div>
+    </div>
     <div class="field-row">
       <div class="field"><label>وقت البداية</label><input required type="time" id="ef-start" value="${ex.startTime||''}"></div>
       <div class="field"><label>وقت النهاية</label><input required type="time" id="ef-end" value="${ex.endTime||''}"></div>
     </div>
+    <p class="small-note">لو الدرس بيتغيّر معاده من يوم للتاني، ضيفه كدرسين منفصلين بدل ما تحاول تحطهم في نفس الإدخال.</p>
     <div class="field-row">
       <div class="field"><label>انتقال قبل (دقيقة)</label><input type="number" id="ef-transbefore" value="${ex.transitionBefore??10}"></div>
       <div class="field"><label>انتقال بعد (دقيقة)</label><input type="number" id="ef-transafter" value="${ex.transitionAfter??10}"></div>
@@ -554,6 +571,7 @@ function wireEntityForm(kind, ex){
     sw.classList.toggle('on');
     if(sw.id==='ef-homework'){ document.getElementById('ef-solve-wrap').hidden = !sw.classList.contains('on'); }
   }));
+  form.querySelectorAll('.chip').forEach(chip=> chip.addEventListener('click', ()=> chip.classList.toggle('selected')));
   form.addEventListener('submit', (e)=>{
     e.preventDefault();
     saveEntityForm(kind, ex);
@@ -565,8 +583,10 @@ function saveEntityForm(kind, ex){
   const isOn = id=> g(id) && g(id).classList.contains('on');
   let obj = ex ? {...ex} : {id:uid()};
   if(kind==='lessons'){
+    const selDays = [...document.querySelectorAll('#ef-days .chip.selected')].map(c=>Number(c.dataset.day));
+    if(!selDays.length){ toast('اختار يوم واحد على الأقل للدرس'); return; }
     obj = {...obj, subject:g('ef-subject').value.trim(), teacher:g('ef-teacher').value.trim(),
-      type:g('ef-type').value, day:Number(g('ef-day').value), startTime:g('ef-start').value, endTime:g('ef-end').value,
+      type:g('ef-type').value, days:selDays, startTime:g('ef-start').value, endTime:g('ef-end').value,
       transitionBefore:Number(g('ef-transbefore').value)||0, transitionAfter:Number(g('ef-transafter').value)||0,
       weekly: isOn('ef-weekly'), notes:g('ef-notes').value.trim()};
     if(timeToMin(obj.endTime) <= timeToMin(obj.startTime)){ toast('وقت النهاية لازم يكون بعد البداية'); return; }
@@ -592,7 +612,13 @@ function saveEntityForm(kind, ex){
   saveState();
   closeModal();
   refreshEntityListsEverywhere();
-  toast('تم الحفظ ✓');
+  const startCheck = obj.startTime || obj.start;
+  const wakeMinRef = timeToMin(state.sleep.wakeTime);
+  if(startCheck && wakeMinRef!=null && timeToMin(startCheck) < wakeMinRef){
+    toast('تنبيه: المعاد ده قبل وقت صحيانك المحدد في الإعدادات، اتأكد إنه صح');
+  } else {
+    toast('تم الحفظ ✓');
+  }
 }
 
 /* ===================================================================
@@ -689,7 +715,7 @@ function buildFixedBlocks(date){
   }
   // دروس
   state.lessons.forEach(l=>{
-    if(l.day===dow){
+    if((l.days||[]).includes(dow)){
       const st=timeToMin(l.startTime), en=timeToMin(l.endTime);
       if(st!=null&&en!=null&&en>st){
         if(l.transitionBefore) blocks.push({start:st-l.transitionBefore, end:st, type:'buffer', title:'استعداد لدرس '+l.subject, icon:ICONS.buffer});
@@ -718,18 +744,28 @@ function buildFixedBlocks(date){
     if(state.exercise.transition) blocks.push({start:st+dur, end:st+dur+state.exercise.transition, type:'buffer', title:'استحمام / تغيير', icon:ICONS.buffer});
     if(state.exercise.needsRest) blocks.push({start:st+dur+(state.exercise.transition||0), end:st+dur+(state.exercise.transition||0)+15, type:'break', title:'راحة بعد التمرين', icon:ICONS.break});
   }
-  // وجبات
+  // وجبات (لو معاد الوجبة قبل معاد الصحيان بالغلط، بنأخّرها لبعد الصحيان)
+  const wakeMinRef = timeToMin(state.sleep.wakeTime);
   [['breakfast','breakfast'],['lunch','lunch'],['dinner','dinner']].forEach(([k,ic])=>{
     const m = state.meals[k];
-    if(m.time){ const st=timeToMin(m.time); blocks.push({start:st, end:st+(m.duration||20), type:k, title:mealLabel(k), icon:ICONS[ic]}); }
+    if(m.time){
+      let st=timeToMin(m.time);
+      if(wakeMinRef!=null && st < wakeMinRef) st = wakeMinRef+15;
+      blocks.push({start:st, end:st+(m.duration||20), type:k, title:mealLabel(k), icon:ICONS[ic]});
+    }
   });
   ['familyTime','personalTime'].forEach(k=>{
     const m = state.meals[k];
-    if(m.time && m.duration>0){ const st=timeToMin(m.time); blocks.push({start:st, end:st+m.duration, type:k==='familyTime'?'family':'personal', title:k==='familyTime'?'وقت العائلة':'وقت شخصي', icon:ICONS[k==='familyTime'?'family':'personal']}); }
+    if(m.time && m.duration>0){
+      let st=timeToMin(m.time);
+      if(wakeMinRef!=null && st < wakeMinRef) st = wakeMinRef+15;
+      blocks.push({start:st, end:st+m.duration, type:k==='familyTime'?'family':'personal', title:k==='familyTime'?'وقت العائلة':'وقت شخصي', icon:ICONS[k==='familyTime'?'family':'personal']});
+    }
   });
   // ترفيه/هاتف
   if(state.phone.entertainmentTime){
-    const st = timeToMin(state.phone.entertainmentTime);
+    let st = timeToMin(state.phone.entertainmentTime);
+    if(wakeMinRef!=null && st < wakeMinRef) st = wakeMinRef+15;
     const dur = Math.min(60, Math.max(15,(state.phone.socialMediaMinutes||0)+(state.phone.gamingMinutes||0)) || 30);
     blocks.push({start:st, end:st+dur, type:'entertainment', title:'وقت ترفيه 📱', icon:ICONS.entertainment});
   }
