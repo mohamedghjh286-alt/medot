@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>تقدمي — نظّم يومك</title>
+<meta name="theme-color" content="#C1521F">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;600;700;800&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-page="stats">
+
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+<div class="page-shell">
+  <header class="page-header"><h2>📊 تقدمي</h2></header>
+  <div class="page-body" id="stats-body"></div>
+</div>
+
+<nav class="bottom-nav">
+  <a class="nav-item" href="dashboard.html"><span>🏠</span>الرئيسية</a>
+  <a class="nav-item active" href="stats.html"><span>📊</span>تقدمي</a>
+  <a class="nav-item" href="manage.html"><span>🗂️</span>بياناتي</a>
+  <a class="nav-item" href="settings.html"><span>⚙️</span>إعدادات</a>
+</nav>
+
+<div id="modal-root" class="modal-root" hidden>
+  <div class="modal-backdrop" id="modal-backdrop"></div>
+  <div class="modal-card" id="modal-card"></div>
+</div>
+<div id="export-root" class="export-root"></div>
+
+<script src="script.js"></script>
+</body>
+</html>

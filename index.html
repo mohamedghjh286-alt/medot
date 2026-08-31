@@ -5,158 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>نظّم يومك 📚</title>
 <meta name="description" content="ساعد نفسك على تنظيم دراستك ودروسك ونومك في جدول واقعي ومتوازن">
-<meta name="theme-color" content="#1F6F63">
+<meta name="theme-color" content="#C1521F">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;600;700;800&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="index">
 
 <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
-<!-- ============ WELCOME ============ -->
-<section id="screen-welcome" class="screen active">
+<section class="welcome-screen">
   <div class="welcome-wrap">
     <div class="welcome-badge">📚</div>
     <h1 class="welcome-title">نظّم يومك</h1>
     <p class="welcome-sub">جاوب على شوية أسئلة عن يومك ودراستك ودروسك، وأنا هظبطلك جدول واقعي يناسبك.</p>
     <button class="btn btn-primary btn-big" id="btn-start-plan">ابدأ التخطيط</button>
-    <button class="btn btn-ghost" id="btn-go-dashboard-welcome" hidden>عندي جدول خلاص، ودّيني عليه</button>
   </div>
 </section>
 
-<!-- ============ ONBOARDING WIZARD ============ -->
-<section id="screen-wizard" class="screen">
-  <header class="wizard-header">
-    <button class="icon-btn" id="btn-wizard-back-top" aria-label="رجوع">→</button>
-    <div class="wizard-progress-wrap">
-      <div class="wizard-step-label">الخطوة <span id="step-current">1</span> من <span id="step-total">10</span></div>
-      <div class="progress-track"><div class="progress-fill" id="wizard-progress-fill"></div></div>
-    </div>
-  </header>
-
-  <div class="wizard-body" id="wizard-body">
-    <!-- steps injected by JS -->
-  </div>
-
-  <footer class="wizard-footer">
-    <button class="btn btn-outline" id="btn-prev">السابق</button>
-    <button class="btn btn-primary" id="btn-next">التالي</button>
-  </footer>
-</section>
-
-<!-- ============ RESCUE MODE SCREEN ============ -->
-<section id="screen-rescue" class="screen">
-  <header class="page-header">
-    <button class="icon-btn" id="btn-rescue-back">→</button>
-    <h2>🚨 وضع إنقاذ التراكم</h2>
-  </header>
-  <div class="page-body" id="rescue-body"></div>
-</section>
-
-<!-- ============ DASHBOARD ============ -->
-<section id="screen-dashboard" class="screen">
-  <header class="dash-header">
-    <div>
-      <div class="dash-greeting">أهلاً بك 👋</div>
-      <div class="dash-username" id="dash-username"></div>
-    </div>
-    <button class="icon-btn" id="btn-open-settings" aria-label="الإعدادات">⚙️</button>
-  </header>
-
-  <div class="dash-summary-cards" id="dash-summary-cards"></div>
-
-  <div id="rescue-banner" class="rescue-banner" hidden>
-    <div>
-      <strong>🚨 عندك تراكم كبير.</strong>
-      <span id="rescue-banner-text"></span>
-    </div>
-    <button class="btn btn-small btn-danger-outline" id="btn-open-rescue">شوف خطة الإنقاذ</button>
-  </div>
-
-  <div class="day-switcher">
-    <button class="icon-btn" id="btn-day-prev">›</button>
-    <div class="day-switcher-label" id="day-switcher-label"></div>
-    <button class="icon-btn" id="btn-day-next">‹</button>
-  </div>
-
-  <div class="day-actions">
-    <button class="btn btn-small" id="btn-im-late">⏰ أنا اتأخرت</button>
-    <button class="btn btn-small" id="btn-save-day-img">📸 حفظ اليوم كصورة</button>
-  </div>
-
-  <div class="timeline" id="timeline"></div>
-
-  <div class="week-actions">
-    <button class="btn btn-outline btn-block" id="btn-save-week-imgs">📸 تحميل الأسبوع كامل</button>
-  </div>
-
-  <nav class="bottom-nav">
-    <button class="nav-item active" data-target="screen-dashboard"><span>🏠</span>الرئيسية</button>
-    <button class="nav-item" data-target="screen-stats"><span>📊</span>تقدمي</button>
-    <button class="nav-item" data-target="screen-manage"><span>🗂️</span>بياناتي</button>
-    <button class="nav-item" data-target="screen-settings"><span>⚙️</span>إعدادات</button>
-  </nav>
-</section>
-
-<!-- ============ STATS ============ -->
-<section id="screen-stats" class="screen">
-  <header class="page-header"><h2>📊 تقدمي</h2></header>
-  <div class="page-body" id="stats-body"></div>
-  <nav class="bottom-nav">
-    <button class="nav-item" data-target="screen-dashboard"><span>🏠</span>الرئيسية</button>
-    <button class="nav-item active" data-target="screen-stats"><span>📊</span>تقدمي</button>
-    <button class="nav-item" data-target="screen-manage"><span>🗂️</span>بياناتي</button>
-    <button class="nav-item" data-target="screen-settings"><span>⚙️</span>إعدادات</button>
-  </nav>
-</section>
-
-<!-- ============ MANAGE DATA (lessons/subjects/lectures/tasks/commitments) ============ -->
-<section id="screen-manage" class="screen">
-  <header class="page-header"><h2>🗂️ بياناتي</h2></header>
-  <div class="tabs" id="manage-tabs">
-    <button class="tab active" data-tab="lessons">الدروس</button>
-    <button class="tab" data-tab="lectures">المحاضرات</button>
-    <button class="tab" data-tab="tasks">المهام</button>
-    <button class="tab" data-tab="subjects">المواد</button>
-    <button class="tab" data-tab="commitments">التزامات</button>
-  </div>
-  <div class="page-body" id="manage-body"></div>
-  <button class="fab" id="btn-regenerate">🧠 إعادة إنشاء الجدول</button>
-  <nav class="bottom-nav">
-    <button class="nav-item" data-target="screen-dashboard"><span>🏠</span>الرئيسية</button>
-    <button class="nav-item" data-target="screen-stats"><span>📊</span>تقدمي</button>
-    <button class="nav-item active" data-target="screen-manage"><span>🗂️</span>بياناتي</button>
-    <button class="nav-item" data-target="screen-settings"><span>⚙️</span>إعدادات</button>
-  </nav>
-</section>
-
-<!-- ============ SETTINGS ============ -->
-<section id="screen-settings" class="screen">
-  <header class="page-header"><h2>⚙️ الإعدادات</h2></header>
-  <div class="page-body" id="settings-body"></div>
-  <nav class="bottom-nav">
-    <button class="nav-item" data-target="screen-dashboard"><span>🏠</span>الرئيسية</button>
-    <button class="nav-item" data-target="screen-stats"><span>📊</span>تقدمي</button>
-    <button class="nav-item" data-target="screen-manage"><span>🗂️</span>بياناتي</button>
-    <button class="nav-item active" data-target="screen-settings"><span>⚙️</span>إعدادات</button>
-  </nav>
-</section>
-
-<!-- ============ MODAL ROOT ============ -->
 <div id="modal-root" class="modal-root" hidden>
   <div class="modal-backdrop" id="modal-backdrop"></div>
   <div class="modal-card" id="modal-card"></div>
 </div>
-
-<!-- ============ OFF-SCREEN EXPORT CANVAS TARGET ============ -->
 <div id="export-root" class="export-root"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

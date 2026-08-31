@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>إعداد الخطة — نظّم يومك</title>
+<meta name="theme-color" content="#C1521F">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;600;700;800&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-page="setup">
+
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+<div class="page-shell">
+  <header class="wizard-header">
+    <button class="icon-btn" id="btn-wizard-back-top" aria-label="رجوع">→</button>
+    <div class="wizard-progress-wrap">
+      <div class="wizard-step-label">الخطوة <span id="step-current">1</span> من <span id="step-total">10</span></div>
+      <div class="progress-track"><div class="progress-fill" id="wizard-progress-fill"></div></div>
+    </div>
+  </header>
+
+  <div class="wizard-body" id="wizard-body">
+    <!-- steps injected by JS -->
+  </div>
+
+  <footer class="wizard-footer">
+    <button class="btn btn-outline" id="btn-prev">السابق</button>
+    <button class="btn btn-primary" id="btn-next">التالي</button>
+  </footer>
+</div>
+
+<div id="modal-root" class="modal-root" hidden>
+  <div class="modal-backdrop" id="modal-backdrop"></div>
+  <div class="modal-card" id="modal-card"></div>
+</div>
+<div id="export-root" class="export-root"></div>
+
+<script src="script.js"></script>
+</body>
+</html>
