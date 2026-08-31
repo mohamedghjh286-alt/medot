@@ -274,12 +274,16 @@ function entityListHtml(kind){
   const labels = {
     lessons:{empty:'لسه معملتش أي درس. أضف أول درس ليك!', add:'+ إضافة درس'},
     lectures:{empty:'مفيش محاضرات متراكمة؟ يا رب دايمًا كده 🎉', add:'+ إضافة محاضرة'},
-    subjects:{empty:'أضف موادك الدراسية عشان أقدر أوزّع وقت المذاكرة صح.', add:'+ إضافة مادة'},
+    subjects:{empty:'أضف موادك الدراسية عشان أقدر أوزّع وقت المذاكرة صح. (هنضيفها تلقائيًا برضو أول ما تضيف درس أو محاضرة أو مهمة بنفس اسمها)', add:'+ إضافة مادة'},
     tasks:{empty:'مفيش مهام دلوقتي.', add:'+ إضافة مهمة'},
     commitments:{empty:'مفيش التزامات تانية.', add:'+ إضافة التزام'},
   };
   const l = labels[kind];
-  let html = `<div id="list-${kind}">`;
+  let html = '';
+  if(kind==='subjects'){
+    html += `<button class="btn btn-outline btn-block" data-sync-subjects style="margin-bottom:14px;">🔄 استورد أي مادة جديدة من دروسي ومحاضراتي ومهامي</button>`;
+  }
+  html += `<div id="list-${kind}">`;
   if(!items.length){
     html += `<div class="empty-state"><span class="emoji">🗒️</span>${l.empty}</div>`;
   } else {
@@ -300,7 +304,7 @@ function entityCard(kind, it){
     meta = `المتبقي: ${minToDurationLabel(remaining)} من ${minToDurationLabel(it.totalDuration)}${it.hasHomework?' · معاها واجب':''}`;
   } else if(kind==='subjects'){
     title = it.name;
-    meta = `أهمية: ${IMPORTANCE_LABELS[it.importance]} · مستواك: ${LEVEL_LABELS[it.level]} · ${it.weeklyHours} س/أسبوع`;
+    meta = `أهمية: ${IMPORTANCE_LABELS[it.importance]} · مستواك: ${LEVEL_LABELS[it.level]} · ${it.weeklyHours} س/أسبوع${it.autoAdded?' · 🔗 مضافة تلقائيًا من دروسك':''}`;
   } else if(kind==='tasks'){
     title = `${it.name}${it.completed?' ✓':''}`;
     meta = `${it.subject||''} · أولوية ${PRIORITY_LABELS[it.priority]}${it.deadline?(' · حتى '+it.deadline):''}`;
@@ -326,8 +330,21 @@ function minToDurationLabel(min){
 }
 
 /* ---- ربط أحداث كل خطوة ---- */
+/* يربط زرار "استورد المواد" أينما ظهر (في المعالج أو صفحة بياناتي) */
+function wireSyncSubjectsButton(container, onDone){
+  const btn = container.querySelector('[data-sync-subjects]');
+  if(!btn) return;
+  btn.addEventListener('click', ()=>{
+    const added = syncSubjectsFromEverywhere();
+    if(added>0) toast(`تمام، ضفنا ${added} مادة جديدة من دروسك ومحاضراتك ومهامك`);
+    else toast('كل موادك متزامنة أصلًا 👍');
+    if(onDone) onDone();
+  });
+}
+
 function wireStepBody(key){
   const body = document.getElementById('wizard-body');
+  wireSyncSubjectsButton(body, ()=> renderWizardStep());
   // switches عامة (باستثناء مفاتيح الصلاة اللي ليها معالج خاص تحت)
   body.querySelectorAll('.switch:not([data-role])').forEach(sw=>{
     sw.addEventListener('click', ()=> handleSwitchToggle(sw));
@@ -436,6 +453,7 @@ function wireWizardNav(){
 
 function finishWizardAndGenerate(){
   try{
+    syncSubjectsFromEverywhere(); // تأكيد إن كل مواد الدروس/المحاضرات/المهام موجودة في القائمة قبل التوليد
     const check = validateFeasibility();
     if(!check.ok){
       showFeasibilityWarning(check);
@@ -578,6 +596,32 @@ function wireEntityForm(kind, ex){
   });
 }
 
+/* لو المستخدم دخّل اسم مادة في درس/محاضرة/مهمة ومكانتش موجودة في قائمة "المواد الدراسية"،
+   نضيفها تلقائيًا بإعدادات افتراضية معقولة، بدل ما نطلب منه يدخّلها مرتين */
+function ensureSubjectExists(name){
+  if(!name) return false;
+  const trimmed = name.trim();
+  if(!trimmed) return false;
+  const exists = state.subjects.some(s => s.name.trim().toLowerCase() === trimmed.toLowerCase());
+  if(!exists){
+    state.subjects.push({id:uid(), name:trimmed, importance:'medium', level:'medium', weeklyHours:2, autoAdded:true});
+    return true;
+  }
+  return false;
+}
+/* يمرّ على كل الدروس والمحاضرات والمهام ويتأكد إن كل مادة فيهم موجودة في قائمة المواد */
+function syncSubjectsFromEverywhere(){
+  let addedCount = 0;
+  const allSubjectNames = [
+    ...state.lessons.map(l=>l.subject),
+    ...state.lectures.map(l=>l.subject),
+    ...state.tasks.map(t=>t.subject),
+  ];
+  allSubjectNames.forEach(name=>{ if(ensureSubjectExists(name)) addedCount++; });
+  if(addedCount>0) saveState();
+  return addedCount;
+}
+
 function saveEntityForm(kind, ex){
   const g = id=>document.getElementById(id);
   const isOn = id=> g(id) && g(id).classList.contains('on');
@@ -599,6 +643,7 @@ function saveEntityForm(kind, ex){
   } else if(kind==='subjects'){
     obj = {...obj, name:g('ef-name').value.trim(), importance:g('ef-importance').value, level:g('ef-level').value,
       weeklyHours:Number(g('ef-weeklyhours').value)||0};
+    delete obj.autoAdded; // بمجرد ما يراجعها المستخدم ويحفظها، تبقى مادة عادية مش "تلقائية"
   } else if(kind==='tasks'){
     obj = {...obj, subject:g('ef-subject').value.trim(), name:g('ef-name').value.trim(),
       expectedTime:Number(g('ef-time').value)||0, priority:g('ef-priority').value, deadline:g('ef-deadline').value,
@@ -609,9 +654,17 @@ function saveEntityForm(kind, ex){
   }
   const idx = state[kind].findIndex(x=>x.id===obj.id);
   if(idx>=0) state[kind][idx]=obj; else state[kind].push(obj);
+  let autoAddedSubject = false;
+  if(['lessons','lectures','tasks'].includes(kind) && obj.subject){
+    autoAddedSubject = ensureSubjectExists(obj.subject);
+  }
   saveState();
   closeModal();
   refreshEntityListsEverywhere();
+  if(autoAddedSubject){
+    toast(`تم الحفظ ✓ وضفنا "${obj.subject}" تلقائيًا لقائمة موادك الدراسية`);
+    return;
+  }
   const startCheck = obj.startTime || obj.start;
   const wakeMinRef = timeToMin(state.sleep.wakeTime);
   if(startCheck && wakeMinRef!=null && timeToMin(startCheck) < wakeMinRef){
@@ -1334,6 +1387,7 @@ function renderManage(){
   document.querySelectorAll('#manage-tabs .tab').forEach(t=> t.classList.toggle('active', t.dataset.tab===manageActiveTab));
   document.getElementById('manage-body').innerHTML = entityListHtml(manageActiveTab);
   const body = document.getElementById('manage-body');
+  wireSyncSubjectsButton(body, renderManage);
   body.querySelectorAll('[data-add]').forEach(b=> b.addEventListener('click', ()=> openEntityModal(b.dataset.add, null)));
   body.querySelectorAll('[data-edit]').forEach(b=> b.addEventListener('click', ()=> openEntityModal(b.dataset.edit, b.dataset.id)));
   body.querySelectorAll('[data-del]').forEach(b=> b.addEventListener('click', ()=> deleteEntity(b.dataset.del, b.dataset.id)));
@@ -1343,6 +1397,7 @@ function wireManagePage(){
     t.addEventListener('click', ()=>{ manageActiveTab = t.dataset.tab; renderManage(); });
   });
   document.getElementById('btn-regenerate').addEventListener('click', ()=>{
+    syncSubjectsFromEverywhere();
     generateSchedule(todayObj(), 14);
     state.currentDateKey = dateKey(todayObj());
     saveState();
@@ -1430,6 +1485,9 @@ function renderSettings(){
     <div class="divider"></div>
     <button class="btn btn-outline btn-block" id="st-edit-answers" style="margin-bottom:10px;">✏️ تعديل بيانات الخطة (النوم، المدرسة، الصلاة، الرياضة، الأكل...)</button>
     <div class="small-note" style="margin-bottom:14px;">هيوديك لنفس أسئلة البداية معبّاة بإجاباتك الحالية، عدّل اللي عايزه وهنعيد بناء جدولك تلقائيًا في الآخر.</div>
+    <div class="divider"></div>
+    <h4 class="section-title" style="margin-top:0">روابط مفيدة</h4>
+    <a class="btn btn-outline btn-block" style="margin-bottom:14px;" href="https://chat.whatsapp.com/HeqwJdcP4WB83F87rKQmf0?s=cl&p=a&mlu=4" target="_blank" rel="noopener">📱 جروب الدفعة 2027 (ملخصات عامة)</a>
     <div class="divider"></div>
     <h4 class="section-title" style="margin-top:0">البيانات</h4>
     <button class="btn btn-outline btn-block" id="st-export" style="margin-bottom:10px;">⬇️ تصدير بياناتي</button>
