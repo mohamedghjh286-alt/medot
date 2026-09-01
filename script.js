@@ -97,6 +97,16 @@ function toast(msg){
   setTimeout(()=>{ el.style.transition='opacity .3s'; el.style.opacity='0'; setTimeout(()=>el.remove(),300); }, 2200);
 }
 function escapeHtml(s){ return (s||'').toString().replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/* ترتيب عناصر اليوم بالساعة: لو حصل تعادل تام في الوقت (مثلاً مذاكرة بتبدأ بالظبط في نفس دقيقة الاستيقاظ)،
+   الاستيقاظ لازم يتصدّر دايمًا، والنوم لازم يتأخر دايمًا، بغض النظر عن ترتيب الإدخال */
+function sortDayItems(items){
+  items.sort((a,b)=>{
+    if(a.start !== b.start) return a.start - b.start;
+    const rank = it => it.type==='wake' ? -1 : (it.type==='sleep' ? 1 : 0);
+    return rank(a) - rank(b);
+  });
+  return items;
+}
 function setFlash(msg){ try{ sessionStorage.setItem('flashMsg', msg); }catch(e){} }
 function consumeFlash(){ try{ const m = sessionStorage.getItem('flashMsg'); if(m){ sessionStorage.removeItem('flashMsg'); toast(m); } }catch(e){} }
 
@@ -956,7 +966,7 @@ function generateSchedule(startDate, numDays){
     events.push({id:uid(), start:wake, end:wake, type:'wake', title:'استيقاظ', icon:ICONS.wake, completed:false, fixed:true, point:true});
     events.push({id:uid(), start:bed, end:bed, type:'sleep', title:'وقت النوم', icon:ICONS.sleep, completed:false, fixed:true, point:true});
 
-    events.sort((a,b)=> a.start-b.start);
+    sortDayItems(events);
     state.schedule[dk] = {items:events, generatedAt:Date.now()};
   }
   saveState();
@@ -1179,7 +1189,7 @@ function renderSummaryCards(date){
 }
 function renderTimeline(date){
   const box = document.getElementById('timeline');
-  const items = [...currentDayData(date).items].sort((a,b)=>a.start-b.start);
+  const items = sortDayItems([...currentDayData(date).items]);
   if(!items.length){ box.innerHTML = `<div class="t-empty">لسه معندكش جدول لليوم ده.</div>`; return; }
   box.innerHTML = items.map(it=>{
     const timeLabel = it.point ? minToLabel12(it.start) : `${minToLabel12(it.start)} – ${minToLabel12(it.end)}`;
@@ -1241,7 +1251,7 @@ function openEditTimelineItem(date, id){
     if(newEnd<=newStart){ toast('وقت النهاية لازم يكون بعد البداية'); return; }
     it.title = document.getElementById('ti-title').value.trim() || it.title;
     it.start = newStart; it.end = newEnd;
-    day.items.sort((a,b)=>a.start-b.start);
+    sortDayItems(day.items);
     saveState(); closeModal();
     renderTimeline(date); renderSummaryCards(date);
     toast('اتعدلت المهمة، وممكن تتراكب مع مواعيد تانية فراجعها 👀');
@@ -1290,7 +1300,7 @@ function moveItemToDay(fromDate, id, toDate){
   it.start = Math.max(timeToMin(state.sleep.wakeTime)+60, bed-90);
   it.end = it.start+dur;
   toDay.items.push(it);
-  toDay.items.sort((a,b)=>a.start-b.start);
+  sortDayItems(toDay.items);
   saveState();
   renderTimeline(fromDate); renderSummaryCards(fromDate);
 }
@@ -1310,7 +1320,7 @@ function moveItemToNearestSlot(date, id){
   }
   if(!placed && bed-cursor>=dur){ it.start=cursor; it.end=cursor+dur; placed=true; }
   if(!placed){ toast('معلش، مفيش وقت فاضي كفاية النهاردة، جرب "نقلها لبكرة"'); return; }
-  day.items.sort((a,b)=>a.start-b.start);
+  sortDayItems(day.items);
   saveState();
   renderTimeline(date); renderSummaryCards(date);
   toast('اتنقلت لأقرب وقت فاضي');
@@ -1327,7 +1337,7 @@ function applyLateShift(date, minutes){
   });
   // إزالة أي حاجة اتزقت بعد النوم
   day.items = day.items.filter(it => it.point || it.start < bed);
-  day.items.sort((a,b)=>a.start-b.start);
+  sortDayItems(day.items);
   saveState();
   renderTimeline(date); renderSummaryCards(date);
   toast(`تم تأجيل باقي اليوم ${minutes} دقيقة`);
@@ -1337,7 +1347,7 @@ function applyLateShift(date, minutes){
    8) تصدير الصور (يوم / أسبوع)
    =================================================================== */
 function buildExportCardHTML(date){
-  const items = [...currentDayData(date).items].sort((a,b)=>a.start-b.start);
+  const items = sortDayItems([...currentDayData(date).items]);
   const studyTypes = ['lecture','lecture-homework','task','subject-study'];
   const studyMin = items.filter(i=>studyTypes.includes(i.type)).reduce((a,i)=>a+(i.end-i.start),0);
   const lectureCount = items.filter(i=>i.type==='lecture').length;
@@ -1487,7 +1497,8 @@ function renderSettings(){
     <div class="small-note" style="margin-bottom:14px;">هيوديك لنفس أسئلة البداية معبّاة بإجاباتك الحالية، عدّل اللي عايزه وهنعيد بناء جدولك تلقائيًا في الآخر.</div>
     <div class="divider"></div>
     <h4 class="section-title" style="margin-top:0">روابط مفيدة</h4>
-    <a class="btn btn-outline btn-block" style="margin-bottom:14px;" href="https://chat.whatsapp.com/HeqwJdcP4WB83F87rKQmf0?s=cl&p=a&mlu=4" target="_blank" rel="noopener">📱 جروب الدفعة 2027 (ملخصات عامة)</a>
+    <a class="btn btn-outline btn-block" style="margin-bottom:10px;" href="https://chat.whatsapp.com/HeqwJdcP4WB83F87rKQmf0?s=cl&p=a&mlu=4" target="_blank" rel="noopener">📱 جروب الدفعة 2027 (ملخصات عامة)</a>
+    <button class="btn btn-outline btn-block" id="st-share" style="margin-bottom:14px;">📤 شارك الموقع مع صحابك</button>
     <div class="divider"></div>
     <h4 class="section-title" style="margin-top:0">البيانات</h4>
     <button class="btn btn-outline btn-block" id="st-export" style="margin-bottom:10px;">⬇️ تصدير بياناتي</button>
@@ -1536,6 +1547,21 @@ function renderSettings(){
     state.wizardStep = 0; saveState();
     localStorage.setItem('wizardReturnPage', 'settings.html');
     goTo('setup.html');
+  });
+  document.getElementById('st-share').addEventListener('click', async ()=>{
+    const shareData = {
+      title: 'نظّم يومك 📚',
+      text: 'موقع بيساعدك تنظّم دراستك ودروسك ونومك في جدول يومي واقعي — من غير تسجيل دخول ولا سيرفر.',
+      url: location.origin + location.pathname.replace(/settings\.html$/, 'index.html'),
+    };
+    if(navigator.share){
+      try{ await navigator.share(shareData); }catch(e){ /* المستخدم لغى المشاركة، من غير مشاكل */ }
+    } else {
+      try{
+        await navigator.clipboard.writeText(shareData.url);
+        toast('اتنسخ اللينك، شاركه مع صحابك 📋');
+      }catch(e){ toast(shareData.url); }
+    }
   });
 }
 function applyDarkMode(){ document.documentElement.classList.toggle('dark', !!state.settings.darkMode); }
