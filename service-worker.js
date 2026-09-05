@@ -2,7 +2,7 @@
 // مهم جدًا: الاستراتيجية هنا "الشبكة أولاً" (Network First) مش "الكاش أولاً".
 // كده أي تحديث للموقع هيوصلك على طول أول ما يكون عندك إنترنت،
 // والكاش بيُستخدم بس لو مفيش إنترنت خالص (وضع عدم الاتصال).
-const CACHE_NAME = 'nazzim-yawmak-v4'; // غيّر الرقم ده مع أي نشر جديد يحتوي تغييرات مهمة
+const CACHE_NAME = 'nazzim-yawmak-v8'; // غيّر الرقم ده مع أي نشر جديد يحتوي تغييرات مهمة
 const SHELL_FILES = [
   './',
   './index.html',
@@ -12,10 +12,11 @@ const SHELL_FILES = [
   './manage.html',
   './settings.html',
   './rescue.html',
+  './ranking.html',
   './style.css',
   './script.js',
   './manifest.json',
-  './assets/og-image.png'
+  './og-image.png'
 ];
 
 self.addEventListener('install', (event) => {

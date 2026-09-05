@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>أداة تجميع الترتيب — للمسؤول فقط</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛠️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;600;700;800&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="page-shell">
+  <header class="page-header"><h2>🛠️ أداة تجميع الترتيب</h2></header>
+  <div class="page-body">
+    <div class="warning-box">
+      الصفحة دي للمسؤول بس — مش موجودة في أي قائمة تنقل، بس مفيش عليها باسورد حقيقي، فبلاش تنشر لينكها.
+      وظيفتها الوحيدة: تجمع ملفات "تقدّم" الطلبة (اللي بيصدّروها من الإعدادات) في ملف واحد اسمه <code>leaderboard.json</code>،
+      وانت بترفعه بنفسك بعد كده جنب باقي ملفات الموقع على Vercel عشان صفحة "ترتيب الدفعة" تشتغل.
+    </div>
+
+    <div class="field">
+      <label>اختار كل ملفات تقدّم الطلبة مرة واحدة (JSON)</label>
+      <input type="file" id="admin-files" accept="application/json" multiple>
+    </div>
+
+    <div id="admin-preview"></div>
+    <button class="btn btn-primary btn-big" id="admin-download" hidden style="margin-top:16px;">⬇️ تحميل leaderboard.json</button>
+    <p class="small-note" style="margin-top:14px;">لو رفعت ملفات جديدة من طلبة زودوا تقدّمهم، ارفعلهم ملفاتهم القديمة كمان مع الجديدة — الأداة بتاخد آخر نسخة لكل طالب (حسب تاريخ التصدير) وتتجاهل القديم لو اتكرر نفس الطالب.</p>
+  </div>
+</div>
+
+<script>
+let combined = [];
+document.getElementById('admin-files').addEventListener('change', async (e)=>{
+  const files = [...e.target.files];
+  const parsed = [];
+  for(const f of files){
+    try{
+      const text = await f.text();
+      const data = JSON.parse(text);
+      if(data && data.id && typeof data.progress === 'number'){
+        parsed.push({id:data.id, name:data.name||'طالب', progress:data.progress, exportedAt:data.exportedAt||''});
+      }
+    }catch(err){ console.error('ملف مش صالح:', f.name, err); }
+  }
+  const byId = {};
+  parsed.forEach(entry=>{
+    const existing = byId[entry.id];
+    if(!existing || new Date(entry.exportedAt||0) > new Date(existing.exportedAt||0)) byId[entry.id] = entry;
+  });
+  combined = Object.values(byId).sort((a,b)=> b.progress - a.progress);
+  renderPreview();
+});
+function renderPreview(){
+  const box = document.getElementById('admin-preview');
+  const btn = document.getElementById('admin-download');
+  if(!combined.length){ box.innerHTML=''; btn.hidden = true; return; }
+  box.innerHTML = '<h4 class="section-title">معاينة (' + combined.length + ' طالب)</h4>' +
+    combined.map((e,i)=>`<div class="entity-card"><div class="entity-card-top"><div><div class="entity-card-title">#${i+1} ${escapeHtmlLocal(e.name)}</div><div class="entity-card-meta">${e.progress}%</div></div></div></div>`).join('');
+  btn.hidden = false;
+}
+function escapeHtmlLocal(s){ return (s||'').toString().replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+document.getElementById('admin-download').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(combined,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='leaderboard.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>

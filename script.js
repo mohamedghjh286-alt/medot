@@ -14,6 +14,21 @@ const IMPORTANCE_LABELS = {low:'منخفضة', medium:'متوسطة', high:'عا
 const IMPORTANCE_SCORE = {low:20, medium:45, high:75};
 const LEVEL_LABELS = {weak:'ضعيف', medium:'متوسط', good:'جيد', excellent:'ممتاز'};
 const LESSON_TYPES = ['حضوري','أونلاين','منصة'];
+const STUDY_INTENSITY_PRESETS = {
+  light:      {label:'محافظ 🌿', desc:'مذاكرة أقل وراحة أكتر، مناسب لو مرهق أو بداية السنة',   maxDailyStudyHours:3, sessionDuration:40, breakDuration:15, longBreakDuration:30, sessionsBeforeLongBreak:2},
+  balanced:   {label:'متوسط ⚖️', desc:'توازن معقول بين المذاكرة والراحة',                      maxDailyStudyHours:5, sessionDuration:50, breakDuration:10, longBreakDuration:25, sessionsBeforeLongBreak:3},
+  intensive:  {label:'مضغوط 🔥', desc:'مذاكرة مكثفة، مناسب قرب الامتحانات',                      maxDailyStudyHours:7, sessionDuration:60, breakDuration:10, longBreakDuration:20, sessionsBeforeLongBreak:4},
+};
+function applyStudyIntensity(level){
+  const preset = STUDY_INTENSITY_PRESETS[level];
+  if(!preset) return;
+  state.settings.studyIntensity = level;
+  state.settings.maxDailyStudyHours = preset.maxDailyStudyHours;
+  state.settings.sessionDuration = preset.sessionDuration;
+  state.settings.breakDuration = preset.breakDuration;
+  state.settings.longBreakDuration = preset.longBreakDuration;
+  state.settings.sessionsBeforeLongBreak = preset.sessionsBeforeLongBreak;
+}
 const PRAYER_KEYS = ['fajr','dhuhr','asr','maghrib','isha'];
 const PRAYER_LABELS = {fajr:'الفجر', dhuhr:'الظهر', asr:'العصر', maghrib:'المغرب', isha:'العشاء'};
 const ICONS = {
@@ -28,8 +43,12 @@ function defaultState(){
   return {
     onboardingDone:false,
     wizardStep:0,
-    settings:{ name:'', weekStart:0, sessionDuration:50, breakDuration:10, longBreakDuration:25,
-      sessionsBeforeLongBreak:3, maxDailyStudyHours:5, darkMode:false, notificationsEnabled:false, notifyMinutesBefore:10 },
+    settings:{ name:'', weekStart:0, studyIntensity:'balanced', sessionDuration:50, breakDuration:10, longBreakDuration:25,
+      sessionsBeforeLongBreak:3, maxDailyStudyHours:5, darkMode:false,
+      notificationsEnabled:false, notifyMinutesBefore:10,
+      waterReminderEnabled:true, waterFallbackIntervalMin:75,
+      eyeRestReminderEnabled:true, eyeRestIntervalMin:20,
+      religiousReminderEnabled:false, religiousReminderIntervalMin:90 },
     sleep:{ wakeTime:'07:00', bedTime:'23:00', minHours:7, hasNap:false, napTime:'15:30', napDuration:30 },
     school:{ hasSchool:false, days:[], startTime:'08:00', endTime:'14:00', transition:20 },
     prayers:{ fajr:{enabled:false,time:''}, dhuhr:{enabled:false,time:''}, asr:{enabled:false,time:''},
@@ -41,6 +60,9 @@ function defaultState(){
     phone:{ dailyHours:2, entertainmentTime:'20:30', socialMediaMinutes:30, gamingMinutes:30 },
     schedule:{}, // dateKey -> {items:[...], generatedAt}
     postponeLog:[], // سجل تأجيلات المستخدم عشان الجدول يتعلّم ويبقى أذكى
+    longestStreak:0,
+    lastBackupAt:null,
+    studentId:'stu_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4), // معرّف عشوائي ثابت لترتيب الدفعة (من غير بيانات شخصية)
     currentDateKey:null,
     rescueApplied:false,
   };
@@ -65,6 +87,7 @@ function migrateState(s){
       delete l.day;
     }
   });
+  if(!s.studentId){ s.studentId = 'stu_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); }
 }
 function saveState(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -134,14 +157,14 @@ function wireGlobalChrome(){
 const WIZARD_STEPS = [
   {key:'about', title:'معلومات عنك', hint:'عشان أقدر أكلمك بإسمك وأظبط بداية أسبوعك.'},
   {key:'sleep', title:'النوم 😴', hint:'النوم أهم حاجة، هنحافظ عليه في الجدول.'},
-  {key:'school', title:'المدرسة / المعهد 🏫', hint:'لو عندك مدرسة أو معهد، هنحجزله وقته الثابت.'},
-  {key:'prayer', title:'الصلاة 🕌', hint:'اختار الصلوات اللي عايز أراعيها، ومش هحط أي مهمة فوقها.'},
-  {key:'lessons', title:'الدروس 📖', hint:'أضف دروسك الخصوصية أو الأونلاين.'},
-  {key:'lectures', title:'المحاضرات المتراكمة 🎥', hint:'قولّي إيه اللي متراكم عليك عشان نلحق بيه بهدوء.'},
-  {key:'subjects', title:'المواد الدراسية 📚', hint:'أضف موادك ورتّبهم حسب الأهمية.'},
-  {key:'tasks', title:'المهام الدراسية ✅', hint:'أي حاجة محتاج تخلّصها؟'},
-  {key:'exercise_meals', title:'الرياضة والأكل 🏋️🍽️', hint:'هنراعي وقت راحتك وأكلك وتمرينك.'},
-  {key:'phone_other', title:'الهاتف والالتزامات 📱', hint:'آخر خطوة! وقت الترفيه وأي التزامات تانية.'},
+  {key:'school', title:'المدرسة / المعهد 🏫', hint:'لو عندك مدرسة أو معهد، هنحجزله وقته الثابت.', skippable:true},
+  {key:'prayer', title:'الصلاة 🕌', hint:'اختار الصلوات اللي عايز أراعيها، ومش هحط أي مهمة فوقها.', skippable:true},
+  {key:'lessons', title:'الدروس 📖', hint:'أضف دروسك الخصوصية أو الأونلاين.', skippable:true},
+  {key:'lectures', title:'المحاضرات المتراكمة 🎥', hint:'قولّي إيه اللي متراكم عليك عشان نلحق بيه بهدوء.', skippable:true},
+  {key:'subjects', title:'المواد الدراسية 📚', hint:'أضف موادك ورتّبهم حسب الأهمية. (لو مضفتش، هنجيبها تلقائيًا من دروسك ومحاضراتك)', skippable:true},
+  {key:'tasks', title:'المهام الدراسية ✅', hint:'أي حاجة محتاج تخلّصها؟', skippable:true},
+  {key:'exercise_meals', title:'الرياضة والأكل 🏋️🍽️', hint:'هنراعي وقت راحتك وأكلك وتمرينك.', skippable:true},
+  {key:'phone_other', title:'الهاتف والالتزامات 📱', hint:'آخر خطوة! وقت الترفيه وأي التزامات تانية.', skippable:true},
 ];
 
 function renderWizardStep(){
@@ -154,8 +177,11 @@ function renderWizardStep(){
   document.getElementById('btn-next').textContent = (i===WIZARD_STEPS.length-1) ? 'إنشاء جدولي 🧠' : 'التالي';
 
   const body = document.getElementById('wizard-body');
-  body.innerHTML = `<h3 class="step-title">${step.title}</h3><p class="step-hint">${step.hint}</p>` + renderStepBody(step.key);
+  const skipHtml = (step.skippable && i !== WIZARD_STEPS.length-1) ? `<button type="button" class="btn btn-ghost" id="btn-skip-step" style="padding:6px 0; margin-bottom:14px;">تخطّي الخطوة دي، أضيفها بعدين ⏭️</button>` : '';
+  body.innerHTML = `<h3 class="step-title">${step.title}</h3><p class="step-hint">${step.hint}</p>${skipHtml}` + renderStepBody(step.key);
   wireStepBody(step.key);
+  const skipBtn = document.getElementById('btn-skip-step');
+  if(skipBtn) skipBtn.addEventListener('click', goNextWizardStep);
 }
 
 function renderStepBody(key){
@@ -441,6 +467,13 @@ function persistStepPartial(key){
 }
 
 /* ---- أزرار السابق/التالي ---- */
+function goNextWizardStep(){
+  if(state.wizardStep < WIZARD_STEPS.length-1){
+    state.wizardStep++; saveState(); renderWizardStep();
+  } else {
+    finishWizardAndGenerate();
+  }
+}
 function wireWizardNav(){
   document.getElementById('btn-prev').addEventListener('click', ()=>{
     if(state.wizardStep>0){ state.wizardStep--; saveState(); renderWizardStep(); }
@@ -452,13 +485,7 @@ function wireWizardNav(){
       goTo(ret);
     }
   });
-  document.getElementById('btn-next').addEventListener('click', ()=>{
-    if(state.wizardStep < WIZARD_STEPS.length-1){
-      state.wizardStep++; saveState(); renderWizardStep();
-    } else {
-      finishWizardAndGenerate();
-    }
-  });
+  document.getElementById('btn-next').addEventListener('click', goNextWizardStep);
 }
 
 function finishWizardAndGenerate(){
@@ -531,10 +558,16 @@ function entityKindLabel(kind){
 function buildEntityForm(kind, ex){
   ex = ex || {};
   if(kind==='lessons'){
+    const hasAdvancedData = !!(ex.teacher || ex.notes || ex.weekly===false || (ex.transitionBefore!=null && ex.transitionBefore!==10) || (ex.transitionAfter!=null && ex.transitionAfter!==10));
     return `
+    <div class="field"><label>قوالب سريعة <span class="sub-label">(اختياري، بيملالك النوع والمدة تلقائي)</span></label>
+      <div class="chip-group">
+        <div class="chip" data-tpl-type="أونلاين" data-tpl-duration="60">🖥️ أونلاين (ساعة)</div>
+        <div class="chip" data-tpl-type="حضوري" data-tpl-duration="120">🏫 حضوري (ساعتين)</div>
+        <div class="chip" data-tpl-type="منصة" data-tpl-duration="45">📲 منصة (45 د)</div>
+      </div>
+    </div>
     <div class="field"><label>اسم المادة</label><input required type="text" id="ef-subject" value="${escapeHtml(ex.subject||'')}"></div>
-    <div class="field"><label>اسم المدرس</label><input type="text" id="ef-teacher" value="${escapeHtml(ex.teacher||'')}"></div>
-    <div class="field"><label>نوع الدرس</label><select id="ef-type">${LESSON_TYPES.map(t=>`<option ${ex.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="field"><label>أيام الدرس <span class="sub-label">(اختار أكتر من يوم لو بيتكرر بنفس المعاد)</span></label>
       <div class="chip-group" id="ef-days">
         ${DAY_NAMES.map((d,i)=>`<div class="chip ${(ex.days||[]).includes(i)?'selected':''}" data-day="${i}">${d}</div>`).join('')}
@@ -544,15 +577,21 @@ function buildEntityForm(kind, ex){
       <div class="field"><label>وقت البداية</label><input required type="time" id="ef-start" value="${ex.startTime||''}"></div>
       <div class="field"><label>وقت النهاية</label><input required type="time" id="ef-end" value="${ex.endTime||''}"></div>
     </div>
-    <p class="small-note">لو الدرس بيتغيّر معاده من يوم للتاني، ضيفه كدرسين منفصلين بدل ما تحاول تحطهم في نفس الإدخال.</p>
-    <div class="field-row">
-      <div class="field"><label>انتقال قبل (دقيقة)</label><input type="number" id="ef-transbefore" value="${ex.transitionBefore??10}"></div>
-      <div class="field"><label>انتقال بعد (دقيقة)</label><input type="number" id="ef-transafter" value="${ex.transitionAfter??10}"></div>
+    <button type="button" class="btn btn-ghost" id="ef-toggle-advanced" style="padding:6px 0;">${hasAdvancedData?'⬆️ اخفاء التفاصيل الزيادة':'⚙️ تفاصيل زيادة (اختياري)'}</button>
+    <div id="ef-advanced-fields" ${hasAdvancedData?'':'hidden'}>
+      <div class="field"><label>اسم المدرس</label><input type="text" id="ef-teacher" value="${escapeHtml(ex.teacher||'')}"></div>
+      <div class="field"><label>نوع الدرس</label><select id="ef-type">${LESSON_TYPES.map(t=>`<option ${ex.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
+      <div class="field-row">
+        <div class="field"><label>انتقال قبل (دقيقة)</label><input type="number" id="ef-transbefore" value="${ex.transitionBefore??10}"></div>
+        <div class="field"><label>انتقال بعد (دقيقة)</label><input type="number" id="ef-transafter" value="${ex.transitionAfter??10}"></div>
+      </div>
+      <div class="switch-row"><span>الدرس أسبوعي (يتكرر)؟</span><div class="switch ${ex.weekly!==false?'on':''}" id="ef-weekly"></div></div>
+      <div class="field"><label>ملاحظات</label><textarea id="ef-notes">${escapeHtml(ex.notes||'')}</textarea></div>
     </div>
-    <div class="switch-row"><span>الدرس أسبوعي (يتكرر)؟</span><div class="switch ${ex.weekly!==false?'on':''}" id="ef-weekly"></div></div>
-    <div class="field"><label>ملاحظات</label><textarea id="ef-notes">${escapeHtml(ex.notes||'')}</textarea></div>`;
+    <p class="small-note">لو الدرس بيتغيّر معاده من يوم للتاني، ضيفه كدرسين منفصلين بدل ما تحاول تحطهم في نفس الإدخال.</p>`;
   }
   if(kind==='lectures'){
+    const hasAdvancedData = !!(ex.prerequisite || ex.hasHomework);
     return `
     <div class="field"><label>المادة</label><input required type="text" id="ef-subject" value="${escapeHtml(ex.subject||'')}"></div>
     <div class="field"><label>اسم المحاضرة</label><input required type="text" id="ef-name" value="${escapeHtml(ex.name||'')}"></div>
@@ -560,9 +599,12 @@ function buildEntityForm(kind, ex){
       <div class="field"><label>المدة الكاملة (دقيقة)</label><input required type="number" id="ef-total" value="${ex.totalDuration||''}"></div>
       <div class="field"><label>اللي اتشاف (دقيقة)</label><input type="number" id="ef-watched" value="${ex.watchedDuration||0}"></div>
     </div>
-    <div class="switch-row"><span>ضرورية قبل محاضرات تانية؟</span><div class="switch ${ex.prerequisite?'on':''}" id="ef-prereq"></div></div>
-    <div class="switch-row"><span>معاها واجب؟</span><div class="switch ${ex.hasHomework?'on':''}" id="ef-homework"></div></div>
-    <div class="field" id="ef-solve-wrap" ${ex.hasHomework?'':'hidden'}><label>وقت الحل المتوقع (دقيقة)</label><input type="number" id="ef-solvetime" value="${ex.expectedSolveTime||30}"></div>`;
+    <button type="button" class="btn btn-ghost" id="ef-toggle-advanced" style="padding:6px 0;">${hasAdvancedData?'⬆️ اخفاء التفاصيل الزيادة':'⚙️ تفاصيل زيادة (اختياري)'}</button>
+    <div id="ef-advanced-fields" ${hasAdvancedData?'':'hidden'}>
+      <div class="switch-row"><span>ضرورية قبل محاضرات تانية؟</span><div class="switch ${ex.prerequisite?'on':''}" id="ef-prereq"></div></div>
+      <div class="switch-row"><span>معاها واجب؟</span><div class="switch ${ex.hasHomework?'on':''}" id="ef-homework"></div></div>
+      <div class="field" id="ef-solve-wrap" ${ex.hasHomework?'':'hidden'}><label>وقت الحل المتوقع (دقيقة)</label><input type="number" id="ef-solvetime" value="${ex.expectedSolveTime||30}"></div>
+    </div>`;
   }
   if(kind==='subjects'){
     return `
@@ -573,13 +615,24 @@ function buildEntityForm(kind, ex){
   }
   if(kind==='tasks'){
     return `
+    <div class="field"><label>قوالب سريعة <span class="sub-label">(اختياري)</span></label>
+      <div class="chip-group">
+        <div class="chip" data-tpl-name="مراجعة" data-tpl-time="20">📖 مراجعة (20 د)</div>
+        <div class="chip" data-tpl-name="حل واجب" data-tpl-time="45">✏️ حل واجب (45 د)</div>
+        <div class="chip" data-tpl-name="حفظ" data-tpl-time="30">🧠 حفظ (30 د)</div>
+        <div class="chip" data-tpl-name="قراءة" data-tpl-time="25">📚 قراءة (25 د)</div>
+      </div>
+    </div>
     <div class="field"><label>المادة</label><input type="text" id="ef-subject" value="${escapeHtml(ex.subject||'')}"></div>
     <div class="field"><label>اسم المهمة</label><input required type="text" id="ef-name" placeholder="حل واجب / مراجعة / حفظ..." value="${escapeHtml(ex.name||'')}"></div>
     <div class="field-row">
       <div class="field"><label>الوقت المتوقع (دقيقة)</label><input required type="number" id="ef-time" value="${ex.expectedTime||30}"></div>
       <div class="field"><label>الأولوية</label><select id="ef-priority">${Object.keys(PRIORITY_LABELS).map(k=>`<option value="${k}" ${ex.priority===k?'selected':''}>${PRIORITY_LABELS[k]}</option>`).join('')}</select></div>
     </div>
-    <div class="field"><label>الموعد النهائي</label><input type="date" id="ef-deadline" value="${ex.deadline||''}"></div>`;
+    <button type="button" class="btn btn-ghost" id="ef-toggle-advanced" style="padding:6px 0;">${ex.deadline?'⬆️ اخفاء التفاصيل الزيادة':'⚙️ تفاصيل زيادة (اختياري)'}</button>
+    <div id="ef-advanced-fields" ${ex.deadline?'':'hidden'}>
+      <div class="field"><label>الموعد النهائي</label><input type="date" id="ef-deadline" value="${ex.deadline||''}"></div>
+    </div>`;
   }
   if(kind==='commitments'){
     return `
@@ -599,7 +652,51 @@ function wireEntityForm(kind, ex){
     sw.classList.toggle('on');
     if(sw.id==='ef-homework'){ document.getElementById('ef-solve-wrap').hidden = !sw.classList.contains('on'); }
   }));
-  form.querySelectorAll('.chip').forEach(chip=> chip.addEventListener('click', ()=> chip.classList.toggle('selected')));
+  form.querySelectorAll('.chip[data-day]').forEach(chip=> chip.addEventListener('click', ()=> chip.classList.toggle('selected')));
+
+  const advToggle = form.querySelector('#ef-toggle-advanced');
+  if(advToggle){
+    advToggle.addEventListener('click', ()=>{
+      const box = document.getElementById('ef-advanced-fields');
+      box.hidden = !box.hidden;
+      advToggle.textContent = box.hidden ? '⚙️ تفاصيل زيادة (اختياري)' : '⬆️ اخفاء التفاصيل الزيادة';
+    });
+  }
+
+  // قوالب الدروس السريعة: بتظبط النوع والمدة تلقائي
+  form.querySelectorAll('[data-tpl-type]').forEach(chip=>{
+    chip.addEventListener('click', ()=>{
+      form.querySelectorAll('[data-tpl-type]').forEach(c=>c.classList.remove('selected'));
+      chip.classList.add('selected');
+      const typeSel = document.getElementById('ef-type');
+      if(typeSel) typeSel.value = chip.dataset.tplType;
+      const duration = Number(chip.dataset.tplDuration);
+      const startInput = document.getElementById('ef-start');
+      const endInput = document.getElementById('ef-end');
+      if(startInput.value){ endInput.value = minToTime(timeToMin(startInput.value)+duration); }
+      else { form.dataset.pendingDuration = duration; }
+      toast(`✓ اتظبط: ${chip.dataset.tplType} - ${duration} دقيقة`);
+    });
+  });
+  const startInputEl = document.getElementById('ef-start');
+  if(startInputEl){
+    startInputEl.addEventListener('change', ()=>{
+      const pending = form.dataset.pendingDuration;
+      const endInput = document.getElementById('ef-end');
+      if(pending && !endInput.value){ endInput.value = minToTime(timeToMin(startInputEl.value)+Number(pending)); }
+    });
+  }
+  // قوالب المهام السريعة
+  form.querySelectorAll('[data-tpl-name]').forEach(chip=>{
+    chip.addEventListener('click', ()=>{
+      form.querySelectorAll('[data-tpl-name]').forEach(c=>c.classList.remove('selected'));
+      chip.classList.add('selected');
+      document.getElementById('ef-name').value = chip.dataset.tplName;
+      document.getElementById('ef-time').value = chip.dataset.tplTime;
+      toast(`✓ اتظبط: ${chip.dataset.tplName}`);
+    });
+  });
+
   form.addEventListener('submit', (e)=>{
     e.preventDefault();
     saveEntityForm(kind, ex);
@@ -753,9 +850,10 @@ function buildWorkQueue(){
       q.push({type:'lecture', ref:lec.id, subject:lec.subject, title:`${lec.subject} — ${lec.name}`,
         remaining, priority:(lec.prerequisite?95:65), load:'heavy', preferredChunk:baseSession});
     }
-    if(lec.hasHomework && lec.expectedSolveTime>0){
+    const homeworkRemaining = Math.max(0, (lec.expectedSolveTime||0) - (lec.homeworkMinutesDone||0));
+    if(lec.hasHomework && homeworkRemaining>0){
       q.push({type:'lecture-homework', ref:lec.id, subject:lec.subject, title:`حل واجب — ${lec.name}`,
-        remaining:lec.expectedSolveTime, priority:55, dependsOn:lec.id, dependsRemainingAtStart:remaining,
+        remaining:homeworkRemaining, priority:55, dependsOn:lec.id, dependsRemainingAtStart:remaining,
         load:'heavy', preferredChunk:baseSession});
     }
   });
@@ -905,16 +1003,46 @@ function mergeOverlaps(blocks){
 }
 
 function generateSchedule(startDate, numDays){
-  const queue = buildWorkQueue();
   const s = state.settings;
   const wake = timeToMin(state.sleep.wakeTime);
   let bed = timeToMin(state.sleep.bedTime); if(bed<=wake) bed += 1440;
   const bufferBeforeBed = 20;
   const freshCutoff = wake + (bed - wake) * 0.55; // أول شوية من اليوم = وقت نشاط، والباقي أقرب للتعب
 
+  // أولًا: حدد مقدّمًا أي أيام فيها تقدّم محفوظ (هيتم تجاهلها والحفاظ عليها زي ما هي)،
+  // واحسب اللي لسه "مجدول ومش متعمل" جواها، عشان منجدّلوش تاني في الأيام التانية (يبقى تكرار).
+  const preservedDayKeys = new Set();
+  const alreadyPendingByRef = {};
+  for(let d=0; d<numDays; d++){
+    const dk = dateKey(addDays(startDate, d));
+    const existingDay = state.schedule[dk];
+    if(existingDay && existingDay.items && existingDay.items.some(it=>it.completed)){
+      preservedDayKeys.add(dk);
+      existingDay.items.forEach(it=>{
+        if(!it.completed && it.ref && ['lecture','lecture-homework','task','subject-study'].includes(it.type)){
+          alreadyPendingByRef[it.ref] = (alreadyPendingByRef[it.ref]||0) + (it.end-it.start);
+        }
+      });
+    }
+  }
+
+  const queue = buildWorkQueue();
+  queue.forEach(item=>{
+    if(item.ref && alreadyPendingByRef[item.ref]){
+      item.remaining = Math.max(0, item.remaining - alreadyPendingByRef[item.ref]);
+    }
+  });
+
   for(let d=0; d<numDays; d++){
     const date = addDays(startDate, d);
     const dk = dateKey(date);
+
+    // لو اليوم ده فيه بالفعل حاجات اتعلّمت "مكتملة"، منعيدش توليده عشان منمسحش تقدّم المستخدم.
+    // (بيحصل ده لو ضغط "إعادة إنشاء الجدول" بعد ما يكون خلّص حاجات النهاردة أو أيام سابقة فعلًا)
+    if(preservedDayKeys.has(dk)){
+      continue;
+    }
+
     const fixed = buildFixedBlocks(date);
     const events = fixed.map(b=>({...b, id:uid(), completed:false, fixed:true}));
 
@@ -1056,12 +1184,31 @@ function renderDashboard(){
     renderRescueBanner();
     document.getElementById('day-switcher-label').textContent = formatDateLabel(date);
     renderSummaryCards(date);
+    renderDailyTip();
     renderTimeline(date);
     scheduleTodayNotifications(date);
   }catch(err){
     console.error('خطأ أثناء عرض الصفحة الرئيسية:', err);
     showErrorModal('حصلت مشكلة في عرض جدولك', err);
   }
+}
+const DAILY_TIPS = [
+  '💡 قاعدة الـ 25/5: ذاكر 25 دقيقة بتركيز كامل، وبعدين خد 5 دقايق راحة. بسيطة وفعّالة جدًا.',
+  '💡 راجع اللي ذاكرته بعد يوم واحد، وبعدين بعد أسبوع — تثبيت المعلومة بيبقى أقوى بكتير من المراجعة المرة الواحدة.',
+  '💡 قبل ما تبدأ تذاكر، اكتب في ورقة إيه اللي عايز تخلّصه بالظبط في الجلسة دي. هدف واضح = تركيز أعلى.',
+  '💡 النوم مش رفاهية، هو جزء من المذاكرة. مخّك بيثبّت المعلومة وانت نايم.',
+  '💡 جرّب تشرح اللي ذاكرته لحد تاني (حتى لو مفيش حد قدامك، اتكلم بصوت عالي). لو قدرت تشرحه، يبقى فهمته فعلًا.',
+  '💡 بلاش تفتح الموبايل "لحظة واحدة بس" وانت مذاكر — الرجوع للتركيز بعدها بياخد وقت أطول مما تتخيل.',
+  '💡 ابدأ بأصعب حاجة في اليوم وانت لسه مرتاح، وسيب المراجعة الخفيفة للمساء.',
+  '💡 لو حسيت إنك اتشتت، مش لازم تلوم نفسك — قوم اتمشى دقيقتين وارجع تاني، أحسن من إنك تفضل قاعد تحارب نفسك.',
+  '💡 اكتب اللي فهمته بإيدك (مش بس تقرا)، الكتابة بتثبّت المعلومة في الذاكرة أكتر من القراءة السلبية.',
+  '💡 قسّم أي مذاكرة كبيرة لخطوات صغيرة. "ذاكر الفصل كله" مرهقة، "ذاكر أول 10 صفحات" ممكنة.',
+];
+function renderDailyTip(){
+  const box = document.getElementById('daily-tip-box');
+  if(!box) return;
+  const dayIndex = Math.floor(todayObj().getTime() / 86400000); // رقم ثابت لكل يوم، بيتغيّر التلميح يوميًا
+  box.textContent = DAILY_TIPS[dayIndex % DAILY_TIPS.length];
 }
 function wireDashboardPage(){
   document.getElementById('btn-day-next').addEventListener('click', ()=>{
@@ -1091,7 +1238,7 @@ function wireDashboardPage(){
     toast('جاري تجهيز الصورة...');
     const date = new Date(state.currentDateKey);
     const canvas = await exportDayImage(date);
-    downloadCanvas(canvas, `${DAY_NAMES[date.getDay()]}.png`);
+    downloadCanvas(canvas, `nazzim-yawmak_${dateKey(date)}.png`);
   });
   document.getElementById('btn-save-week-imgs').addEventListener('click', async ()=>{
     toast('جاري تجهيز صور الأسبوع...');
@@ -1101,7 +1248,7 @@ function wireDashboardPage(){
       const d = addDays(start,i);
       ensureScheduleFor(d);
       const c = await exportDayImage(d);
-      canvases.push({name:DAY_NAMES[d.getDay()]+'.png', canvas:c});
+      canvases.push({name:`nazzim-yawmak_${dateKey(d)}.png`, canvas:c});
     }
     if(window.JSZip){
       const zip = new JSZip();
@@ -1111,7 +1258,7 @@ function wireDashboardPage(){
       }
       const content = await zip.generateAsync({type:'blob'});
       const url = URL.createObjectURL(content);
-      const a = document.createElement('a'); a.href=url; a.download='جدول_الأسبوع.zip'; a.click();
+      const a = document.createElement('a'); a.href=url; a.download=`nazzim-yawmak-week_${dateKey(start)}.zip`; a.click();
       URL.revokeObjectURL(url);
     } else {
       canvases.forEach(item=> downloadCanvas(item.canvas, item.name));
@@ -1133,33 +1280,55 @@ function clearScheduledNotifications(){
 const NO_NOTIFY_TYPES = ['break','buffer','wake','sleep'];
 function scheduleTodayNotifications(date){
   clearScheduledNotifications();
-  if(!state.settings.notificationsEnabled) return;
-  if(!('Notification' in window)) return;
-  if(Notification.permission !== 'granted') return;
+  if(!('Notification' in window) || Notification.permission !== 'granted') return;
   if(dateKey(date) !== dateKey(todayObj())) return; // بس لو الشاشة المعروضة هي اليوم الحقيقي
   const now = new Date();
   const nowMin = now.getHours()*60 + now.getMinutes();
   const secsIntoMinute = now.getSeconds();
-  const before = state.settings.notifyMinutesBefore || 10;
   const items = currentDayData(date).items;
-  items.forEach(it=>{
-    if(NO_NOTIFY_TYPES.includes(it.type) || it.point) return;
-    if(it.completed) return;
-    const notifyAt = it.start - before;
-    if(notifyAt <= nowMin) return; // فات وقت التنبيه بالفعل
-    const delayMs = (notifyAt - nowMin) * 60000 - secsIntoMinute*1000;
+
+  const scheduleAt = (targetMin, title, body, tag)=>{
+    if(targetMin <= nowMin) return;
+    const delayMs = (targetMin - nowMin) * 60000 - secsIntoMinute*1000;
     if(delayMs <= 0) return;
     const timerId = setTimeout(()=>{
       try{
-        const n = new Notification('نظّم يومك 📚', {
-          body: `بعد ${before} دقايق: ${it.icon||''} ${it.title}`,
-          tag: it.id,
-        });
+        const n = new Notification(title, {body, tag});
         n.onclick = ()=>{ window.focus(); n.close(); };
       }catch(e){ console.error('تعذر إظهار التنبيه', e); }
     }, delayMs);
     scheduledNotificationTimers.push(timerId);
-  });
+  };
+
+  // 1) تنبيهات مواعيد الجدول (قبل كل حاجة بكذا دقيقة)
+  if(state.settings.notificationsEnabled){
+    const before = state.settings.notifyMinutesBefore || 10;
+    items.forEach(it=>{
+      if(NO_NOTIFY_TYPES.includes(it.type) || it.point || it.completed) return;
+      scheduleAt(it.start - before, 'نظّم يومك 📚', `بعد ${before} دقايق: ${it.icon||''} ${it.title}`, it.id);
+    });
+  }
+
+  // 2) تذكير المية: علميًا أنسب وقت هو أثناء فترات الراحة (مش وسط تركيزك)،
+  //    فبنحطه بالظبط في بداية كل راحة مجدولة. لو يومك مفيهوش فترات راحة كتير (يوم خفيف)،
+  //    بنضيف تذكير احتياطي كل ساعة وربع تقريبًا (المعدل العلمي المقترح لشرب المية وقت النشاط الذهني).
+  if(state.settings.waterReminderEnabled){
+    const breaks = items.filter(it=> it.type==='break' && it.start > nowMin);
+    breaks.forEach(b=> scheduleAt(b.start, 'نظّم يومك 📚', pickRandom(WATER_MESSAGES), 'water-'+b.id));
+    if(breaks.length < 2){ // يوم خفيف مفيهوش فترات راحة كفاية، هنستخدم توقيت احتياطي دوري
+      startFallbackInterval('water', state.settings.waterFallbackIntervalMin || 75, WATER_MESSAGES);
+    }
+  }
+
+  // 3) راحة العين (قاعدة 20-20-20 العلمية: كل 20 دقيقة، بص على حاجة بعيدة 20 ثانية)
+  if(state.settings.eyeRestReminderEnabled){
+    startFallbackInterval('eye', state.settings.eyeRestIntervalMin || 20, EYE_REST_MESSAGES);
+  }
+
+  // 4) تذكير ديني دوري
+  if(state.settings.religiousReminderEnabled){
+    startFallbackInterval('religious', state.settings.religiousReminderIntervalMin || 90, RELIGIOUS_MESSAGES);
+  }
 }
 async function enableNotifications(){
   if(!('Notification' in window)){
@@ -1173,6 +1342,55 @@ async function enableNotifications(){
   }
   const perm = await Notification.requestPermission();
   return perm === 'granted';
+}
+
+/* ---------------------------- تذكيرات دورية إضافية: مية / راحة العين / أذكار ---------------------------- */
+const WATER_MESSAGES = [
+  '💧 وقت مية! اشرب كباية دلوقتي، دماغك محتاجها عشان تركّز.',
+  '🥤 خد استراحة صغيرة واشرب مية، هتحس بفرق في التركيز.',
+  '💧 فكّرة بسيطة: كباية مية دلوقتي هتفرق معاك في المذاكرة.',
+];
+const EYE_REST_MESSAGES = [
+  '👀 قاعدة 20-20-20: بص على حاجة بعيدة 20 قدم لمدة 20 ثانية عشان تريّح عينيك.',
+  '👀 وقفة صغيرة لعينيك: ابعد نظرك عن الشاشة شوية وريّحهم.',
+  '👀 عينيك محتاجة راحة دلوقتي، اقفلهم كذا ثانية أو بص بعيد عن الشاشة.',
+];
+const RELIGIOUS_MESSAGES = [
+  '🤲 سبحان الله وبحمده، سبحان الله العظيم.',
+  '🤲 لا إله إلا الله وحده لا شريك له.',
+  '🤲 استغفر الله العظيم وأتوب إليه.',
+  '🤲 اللهم صلِّ وسلم على سيدنا محمد.',
+  '🤲 الحمد لله رب العالمين.',
+  '🤲 اللهم اجعل هذا اليوم مباركًا، ووفّقنا فيه لكل خير.',
+  '🤲 حسبنا الله ونعم الوكيل.',
+  '🤲 ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار.',
+];
+let ambientReminderTimers = {}; // { key: intervalId }
+function clearAmbientReminders(){
+  Object.values(ambientReminderTimers).forEach(id=>clearInterval(id));
+  ambientReminderTimers = {};
+}
+function pickRandom(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function showAmbientNotification(body){
+  if(!('Notification' in window) || Notification.permission!=='granted'){ toast(body); return; }
+  try{ new Notification('نظّم يومك 📚', {body}); }
+  catch(e){ toast(body); }
+}
+/* موقّت احتياطي دوري (مستقل عن مواعيد الجدول)، بيشتغل طول ما الصفحة مفتوحة */
+function startFallbackInterval(key, minutes, messagePool){
+  if(ambientReminderTimers[key]) return; // شغال بالفعل
+  const ms = Math.max(10, minutes) * 60000;
+  ambientReminderTimers[key] = setInterval(()=> showAmbientNotification(pickRandom(messagePool)), ms);
+}
+/* بيشغّل التذكيرات الدورية العامة (غير المرتبطة بمواعيد محددة) طول ما الصفحة مفتوحة */
+function restartAmbientReminders(){
+  clearAmbientReminders();
+  if(!('Notification' in window) || Notification.permission!=='granted') return;
+  const s = state.settings;
+  if(s.eyeRestReminderEnabled) startFallbackInterval('eye', s.eyeRestIntervalMin||20, EYE_REST_MESSAGES);
+  if(s.religiousReminderEnabled) startFallbackInterval('religious', s.religiousReminderIntervalMin||90, RELIGIOUS_MESSAGES);
+  // تذكير المية بيتظبط بدقة أكتر جوه scheduleTodayNotifications (مرتبط بأوقات راحتك الفعلية)،
+  // فبيتشغّل من هناك لما تكون في صفحة الرئيسية، مش من هنا.
 }
 function renderSummaryCards(date){
   const items = currentDayData(date).items;
@@ -1225,6 +1443,21 @@ function toggleItemDone(date, id){
   const it = day.items.find(x=>x.id===id);
   if(!it) return;
   it.completed = !it.completed;
+  const sign = it.completed ? 1 : -1; // بنحدده مكتمل = نزوّد التقدّم، بنرجّعه (تصحيح غلطة) = ننقص
+  const duration = it.end - it.start;
+
+  // بمجرد ما تحدد حاجة "مكتملة"، بنخصمها فعليًا من "المتراكم" عشان معادش تتجدول تاني في المرة الجاية
+  if(it.type==='lecture' && it.ref){
+    const lec = state.lectures.find(l=>l.id===it.ref);
+    if(lec) lec.watchedDuration = Math.max(0, Math.min(lec.totalDuration||0, (lec.watchedDuration||0) + sign*duration));
+  } else if(it.type==='lecture-homework' && it.ref){
+    const lec = state.lectures.find(l=>l.id===it.ref);
+    if(lec) lec.homeworkMinutesDone = Math.max(0, Math.min(lec.expectedSolveTime||0, (lec.homeworkMinutesDone||0) + sign*duration));
+  } else if(it.type==='task' && it.ref){
+    const task = state.tasks.find(t=>t.id===it.ref);
+    if(task) task.completed = it.completed;
+  }
+
   saveState();
   renderTimeline(date); renderSummaryCards(date);
 }
@@ -1438,6 +1671,8 @@ function renderStats(){
   const topSubject = Object.entries(bySubject).sort((a,b)=>b[1]-a[1])[0];
   const rescue = computeRescueStats();
   const streak = computeStreak();
+  if(!state.longestStreak) state.longestStreak = 0;
+  if(streak > state.longestStreak){ state.longestStreak = streak; saveState(); }
   const boostedSubjects = [...new Set(state.subjects.map(s=>s.name).concat(state.lectures.map(l=>l.subject)).concat(state.tasks.map(t=>t.subject)))]
     .filter(name => name && recentPostponeCount(name) >= 2);
 
@@ -1449,6 +1684,9 @@ function renderStats(){
       <div class="stat-card"><div class="val">${doneTasks}</div><div class="lbl">مهام مكتملة</div></div>
       <div class="stat-card"><div class="val">${minToDurationLabel(rescue.totalRemaining)}</div><div class="lbl">الوقت المتراكم المتبقي</div></div>
       <div class="stat-card"><div class="val">🔥 ${streak}</div><div class="lbl">أيام الالتزام المتتالية</div></div>
+    </div>
+    <div class="stat-grid" style="grid-template-columns:1fr;">
+      <div class="stat-card"><div class="val">🏆 ${state.longestStreak} يوم</div><div class="lbl">أطول سلسلة التزام حققتها</div></div>
     </div>
     <div class="progress-bar-row">
       <div class="lbl-row"><span>نسبة إنجاز الأسبوع</span><span>${completionRate}%</span></div>
@@ -1470,6 +1708,38 @@ function computeStreak(){
   return streak;
 }
 
+/* ---------------------------- تقدّم المنهج (لترتيب الدفعة الاختياري) ---------------------------- */
+function computeCurriculumProgress(){
+  const totalLectureMinutes = state.lectures.reduce((a,l)=>a+(l.totalDuration||0),0);
+  if(totalLectureMinutes>0){
+    const watched = state.lectures.reduce((a,l)=>a+Math.min(l.watchedDuration||0, l.totalDuration||0),0);
+    return Math.round((watched/totalLectureMinutes)*100);
+  }
+  // مفيش محاضرات متراكمة متسجلة أصلًا، نستخدم نسبة إنجاز المذاكرة والمهام العامة بدل كده
+  let total=0, done=0;
+  Object.values(state.schedule).forEach(day=>{
+    (day.items||[]).forEach(it=>{
+      if(['lecture','lecture-homework','task','subject-study'].includes(it.type)){ total++; if(it.completed) done++; }
+    });
+  });
+  return total>0 ? Math.round((done/total)*100) : 0;
+}
+function exportProgressForRanking(){
+  const payload = {
+    id: state.studentId,
+    name: state.settings.name || 'طالب',
+    progress: computeCurriculumProgress(),
+    exportedAt: new Date().toISOString(),
+  };
+  const blob = new Blob([JSON.stringify(payload,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `nazzim-yawmak-progress_${state.studentId}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('اتصدّر ملف تقدّمك، ابعته لمسؤول الترتيب 📤');
+}
+
 /* ===================================================================
    11) الإعدادات
    =================================================================== */
@@ -1478,38 +1748,112 @@ function renderSettings(){
   document.getElementById('settings-body').innerHTML = `
     <div class="field"><label>الاسم</label><input type="text" id="st-name" value="${escapeHtml(s.name)}"></div>
     <div class="field"><label>بداية الأسبوع</label><select id="st-weekstart">${DAY_NAMES.map((d,i)=>`<option value="${i}" ${s.weekStart===i?'selected':''}>${d}</option>`).join('')}</select></div>
-    <div class="field-row">
-      <div class="field"><label>مدة جلسة المذاكرة (دقيقة)</label><input type="number" id="st-session" value="${s.sessionDuration}"></div>
-      <div class="field"><label>مدة الراحة (دقيقة)</label><input type="number" id="st-break" value="${s.breakDuration}"></div>
+
+    <div class="field"><label>مستوى المذاكرة</label>
+      <div class="choice-grid" id="st-intensity">
+        ${Object.entries(STUDY_INTENSITY_PRESETS).map(([key,p])=>`
+          <div class="choice-card ${s.studyIntensity===key?'selected':''}" data-level="${key}">
+            <span class="emoji">${p.label.split(' ')[1]}</span>
+            <span>${p.label.split(' ')[0]}</span>
+          </div>`).join('')}
+      </div>
+      <p class="small-note" id="st-intensity-desc">${STUDY_INTENSITY_PRESETS[s.studyIntensity]?.desc||''}</p>
     </div>
-    <div class="field"><label>أقصى ساعات مذاكرة يوميًا</label><input type="number" step="0.5" id="st-maxhours" value="${s.maxDailyStudyHours}"></div>
+
+    <button type="button" class="btn btn-ghost" id="st-toggle-advanced-timing" style="padding:6px 0;">⚙️ ضبط دقيق لأوقات المذاكرة (اختياري)</button>
+    <div id="st-advanced-timing" hidden>
+      <div class="field-row">
+        <div class="field"><label>مدة جلسة المذاكرة (دقيقة)</label><input type="number" id="st-session" value="${s.sessionDuration}"></div>
+        <div class="field"><label>مدة الراحة (دقيقة)</label><input type="number" id="st-break" value="${s.breakDuration}"></div>
+      </div>
+      <div class="field"><label>أقصى ساعات مذاكرة يوميًا</label><input type="number" step="0.5" id="st-maxhours" value="${s.maxDailyStudyHours}"></div>
+    </div>
+
+    <div class="divider"></div>
     <div class="switch-row"><span>الوضع الليلي 🌙</span><div class="switch ${s.darkMode?'on':''}" id="st-dark"></div></div>
+
+    <div class="divider"></div>
+    <h4 class="section-title" style="margin-top:0">🔔 التنبيهات والتذكيرات</h4>
+    <p class="small-note" style="margin-bottom:14px;">كل التنبيهات هنا بتشتغل بس والموقع مفتوح عندك في المتصفح (مفيش سيرفر يبعتلك حاجة وانت قافل كل حاجة).</p>
+
     <div class="switch-row">
-      <span>تنبيهات المتصفح 🔔<br><span class="sub-label">تفكّرك بكل حاجة في جدولك قبل معادها بـ${s.notifyMinutesBefore||10} دقايق (لازم الموقع يكون مفتوح عندك)</span></span>
+      <span>تنبيهات مواعيد الجدول 📅<br><span class="sub-label">تفكّرك بكل حاجة في جدولك قبل معادها بـ${s.notifyMinutesBefore||10} دقايق</span></span>
       <div class="switch ${s.notificationsEnabled?'on':''}" id="st-notif"></div>
     </div>
     <div class="field" id="notif-minutes-wrap" ${s.notificationsEnabled?'':'hidden'}>
       <label>قبل المعاد بكام دقيقة؟</label>
       <input type="number" id="st-notif-minutes" min="1" max="60" value="${s.notifyMinutesBefore||10}">
     </div>
+
+    <div class="switch-row">
+      <span>تذكير شرب مية 💧 <span class="sub-label">(تلقائي علميًا)</span><br><span class="sub-label">بيفكّرك تشرب مية بالظبط وقت راحاتك المجدولة (أنسب وقت علميًا)، ولو يومك خفيف بيفكّرك كل ${s.waterFallbackIntervalMin||75} دقيقة تقريبًا</span></span>
+      <div class="switch ${s.waterReminderEnabled?'on':''}" id="st-water"></div>
+    </div>
+
+    <div class="switch-row">
+      <span>راحة العين 👀 <span class="sub-label">(قاعدة 20-20-20 العلمية)</span><br><span class="sub-label">كل 20 دقيقة تقريبًا يفكّرك تبعد نظرك عن الشاشة شوية</span></span>
+      <div class="switch ${s.eyeRestReminderEnabled?'on':''}" id="st-eyerest"></div>
+    </div>
+
+    <div class="switch-row">
+      <span>تذكير ديني 🤲<br><span class="sub-label">أذكار وأدعية بسيطة بين وقت والتاني</span></span>
+      <div class="switch ${s.religiousReminderEnabled?'on':''}" id="st-religious"></div>
+    </div>
+    <div class="field" id="religious-minutes-wrap" ${s.religiousReminderEnabled?'':'hidden'}>
+      <label>كل قد إيه (دقيقة)؟</label>
+      <input type="number" id="st-religious-minutes" min="15" max="240" value="${s.religiousReminderIntervalMin||90}">
+    </div>
+
     <div class="divider"></div>
     <button class="btn btn-outline btn-block" id="st-edit-answers" style="margin-bottom:10px;">✏️ تعديل بيانات الخطة (النوم، المدرسة، الصلاة، الرياضة، الأكل...)</button>
     <div class="small-note" style="margin-bottom:14px;">هيوديك لنفس أسئلة البداية معبّاة بإجاباتك الحالية، عدّل اللي عايزه وهنعيد بناء جدولك تلقائيًا في الآخر.</div>
+    <div class="divider"></div>
+    <h4 class="section-title" style="margin-top:0">🏆 ترتيب الدفعة (اختياري)</h4>
+    <p class="small-note" style="margin-bottom:12px;">لو حابب تدخل ترتيب الدفعة، صدّر نسبة تقدّمك (اسمك + نسبة مئوية بس، من غير أي تفاصيل تانية) وابعتها لمسؤول الترتيب.</p>
+    <a class="btn btn-outline btn-block" style="margin-bottom:10px;" href="ranking.html">📊 شوف ترتيب الدفعة</a>
+    <button class="btn btn-outline btn-block" id="st-export-ranking" style="margin-bottom:14px;">📤 صدّر تقدمي للترتيب</button>
     <div class="divider"></div>
     <h4 class="section-title" style="margin-top:0">روابط مفيدة</h4>
     <a class="btn btn-outline btn-block" style="margin-bottom:10px;" href="https://chat.whatsapp.com/HeqwJdcP4WB83F87rKQmf0?s=cl&p=a&mlu=4" target="_blank" rel="noopener">📱 جروب الدفعة 2027 (ملخصات عامة)</a>
     <button class="btn btn-outline btn-block" id="st-share" style="margin-bottom:14px;">📤 شارك الموقع مع صحابك</button>
     <div class="divider"></div>
-    <h4 class="section-title" style="margin-top:0">البيانات</h4>
-    <button class="btn btn-outline btn-block" id="st-export" style="margin-bottom:10px;">⬇️ تصدير بياناتي</button>
-    <label class="btn btn-outline btn-block" style="margin-bottom:10px; display:flex;">⬆️ استيراد بياناتي
+    <h4 class="section-title" style="margin-top:0">البيانات والنسخ الاحتياطي</h4>
+    ${(()=>{
+      const label = timeSinceLabel(state.lastBackupAt);
+      const isStale = !label || (state.lastBackupAt && (Date.now()-new Date(state.lastBackupAt).getTime()) > 7*86400000);
+      return isStale
+        ? `<div class="warning-box">⚠️ ${label ? `آخر نسخة احتياطية ${label}.` : 'لسه ماخدتش أي نسخة احتياطية.'} بياناتك كلها على جهازك بس — لو حصل أي حاجة للمتصفح (كراش، مسح بيانات بالغلط) من غير نسخة احتياطية ممكن تضيع. خد نسخة دلوقتي 👇</div>`
+        : `<div class="info-box">✅ آخر نسخة احتياطية ${label}.</div>`;
+    })()}
+    <button class="btn btn-outline btn-block" id="st-export" style="margin-bottom:10px;">⬇️ خد نسخة احتياطية كاملة</button>
+    <label class="btn btn-outline btn-block" style="margin-bottom:10px; display:flex;">⬆️ استرجاع من نسخة احتياطية
       <input type="file" accept="application/json" id="st-import" hidden>
     </label>
+    <p class="small-note" style="margin-bottom:14px;">كل نسخة بتتحفظ بملف باسم مختلف وعشوائي، عشان تقدر تحتفظ بأكتر من نسخة قديمة من غير ما تتمسح فوق بعض. لو المتصفح عمل مشكلة، رجّع آخر نسخة عندك من "استرجاع من نسخة احتياطية" وهيرجعلك كل حاجة زي ما كانت.</p>
     <button class="btn btn-danger-outline btn-block" id="st-reset">⚠️ حذف جميع البيانات</button>
     <div class="small-note" style="text-align:center; margin-top:18px;">نظّم يومك — كل بياناتك محفوظة على جهازك بس، مفيش سيرفر ولا تسجيل دخول.</div>
   `;
   document.getElementById('st-name').addEventListener('change', e=>{ s.name=e.target.value.trim(); saveState(); });
   document.getElementById('st-weekstart').addEventListener('change', e=>{ s.weekStart=Number(e.target.value); saveState(); });
+
+  document.querySelectorAll('#st-intensity .choice-card').forEach(card=>{
+    card.addEventListener('click', ()=>{
+      document.querySelectorAll('#st-intensity .choice-card').forEach(c=>c.classList.remove('selected'));
+      card.classList.add('selected');
+      applyStudyIntensity(card.dataset.level);
+      saveState();
+      document.getElementById('st-intensity-desc').textContent = STUDY_INTENSITY_PRESETS[card.dataset.level].desc;
+      document.getElementById('st-session').value = s.sessionDuration;
+      document.getElementById('st-break').value = s.breakDuration;
+      document.getElementById('st-maxhours').value = s.maxDailyStudyHours;
+      toast('اتظبط ✓ روح "بياناتي" ودوس "إعادة إنشاء الجدول" عشان يتطبّق');
+    });
+  });
+  document.getElementById('st-toggle-advanced-timing').addEventListener('click', (e)=>{
+    const box = document.getElementById('st-advanced-timing');
+    box.hidden = !box.hidden;
+    e.currentTarget.textContent = box.hidden ? '⚙️ ضبط دقيق لأوقات المذاكرة (اختياري)' : '⬆️ اخفاء الضبط الدقيق';
+  });
   document.getElementById('st-session').addEventListener('change', e=>{ s.sessionDuration=Number(e.target.value)||50; saveState(); });
   document.getElementById('st-break').addEventListener('change', e=>{ s.breakDuration=Number(e.target.value)||10; saveState(); });
   document.getElementById('st-maxhours').addEventListener('change', e=>{ s.maxDailyStudyHours=Number(e.target.value)||4; saveState(); });
@@ -1523,7 +1867,7 @@ function renderSettings(){
     const turningOn = !sw.classList.contains('on');
     if(turningOn){
       const granted = await enableNotifications();
-      if(!granted){ return; } // السويتش هيفضل زي ما هو من غير ما يتفعّل
+      if(!granted){ return; }
       sw.classList.add('on');
       s.notificationsEnabled = true;
       document.getElementById('notif-minutes-wrap').hidden = false;
@@ -1540,6 +1884,64 @@ function renderSettings(){
   if(notifMinutesInput) notifMinutesInput.addEventListener('change', e=>{
     s.notifyMinutesBefore = Number(e.target.value)||10; saveState();
   });
+
+  document.getElementById('st-water').addEventListener('click', async (e)=>{
+    const sw = e.currentTarget;
+    const turningOn = !sw.classList.contains('on');
+    if(turningOn){
+      const granted = await enableNotifications();
+      if(!granted){ return; }
+      sw.classList.add('on');
+      s.waterReminderEnabled = true;
+      toast('تمام، هفكّرك تشرب مية وقت راحاتك 💧');
+    } else {
+      sw.classList.remove('on');
+      s.waterReminderEnabled = false;
+    }
+    saveState();
+    restartAmbientReminders();
+  });
+
+  document.getElementById('st-eyerest').addEventListener('click', async (e)=>{
+    const sw = e.currentTarget;
+    const turningOn = !sw.classList.contains('on');
+    if(turningOn){
+      const granted = await enableNotifications();
+      if(!granted){ return; }
+      sw.classList.add('on');
+      s.eyeRestReminderEnabled = true;
+      toast('تمام، هفكّرك تريّح عينيك بين كل شوية 👀');
+    } else {
+      sw.classList.remove('on');
+      s.eyeRestReminderEnabled = false;
+    }
+    saveState();
+    restartAmbientReminders();
+  });
+
+  document.getElementById('st-religious').addEventListener('click', async (e)=>{
+    const sw = e.currentTarget;
+    const turningOn = !sw.classList.contains('on');
+    if(turningOn){
+      const granted = await enableNotifications();
+      if(!granted){ return; }
+      sw.classList.add('on');
+      s.religiousReminderEnabled = true;
+      document.getElementById('religious-minutes-wrap').hidden = false;
+      toast('تمام، هبعتلك تذكير من وقت للتاني 🤲');
+    } else {
+      sw.classList.remove('on');
+      s.religiousReminderEnabled = false;
+      document.getElementById('religious-minutes-wrap').hidden = true;
+    }
+    saveState();
+    restartAmbientReminders();
+  });
+  const religiousMinutesInput = document.getElementById('st-religious-minutes');
+  if(religiousMinutesInput) religiousMinutesInput.addEventListener('change', e=>{
+    s.religiousReminderIntervalMin = Number(e.target.value)||90; saveState(); restartAmbientReminders();
+  });
+
   document.getElementById('st-export').addEventListener('click', exportDataJSON);
   document.getElementById('st-import').addEventListener('change', importDataJSON);
   document.getElementById('st-reset').addEventListener('click', confirmResetData);
@@ -1563,15 +1965,27 @@ function renderSettings(){
       }catch(e){ toast(shareData.url); }
     }
   });
+  document.getElementById('st-export-ranking').addEventListener('click', exportProgressForRanking);
 }
 function applyDarkMode(){ document.documentElement.classList.toggle('dark', !!state.settings.darkMode); }
 
+function generateBackupFilename(){
+  // بالإنجليزي عن قصد: بعض المتصفحات بتفشل تحفظ اسم الملف صح لو فيه حروف عربية (بيرجع "download" من غير امتداد)
+  const now = new Date();
+  const pad = n=>String(n).padStart(2,'0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const randomSuffix = Math.random().toString(36).slice(2,6);
+  return `nazzim-yawmak-backup_${stamp}_${randomSuffix}.json`;
+}
 function exportDataJSON(){
+  state.lastBackupAt = new Date().toISOString();
+  saveState();
   const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href=url; a.download='نظم_يومك_بياناتي.json'; a.click();
+  const a = document.createElement('a'); a.href=url; a.download=generateBackupFilename(); a.click();
   URL.revokeObjectURL(url);
-  toast('تم تصدير البيانات');
+  toast('تم حفظ نسخة احتياطية كاملة ✅');
+  if(document.getElementById('settings-body')) renderSettings();
 }
 function importDataJSON(e){
   const file = e.target.files[0]; if(!file) return;
@@ -1580,12 +1994,24 @@ function importDataJSON(e){
     try{
       const parsed = JSON.parse(reader.result);
       state = Object.assign(defaultState(), parsed);
+      migrateState(state);
       saveState(); applyDarkMode();
-      setFlash('تم استيراد البيانات بنجاح ✅');
+      setFlash('تم استرجاع كل بياناتك بنجاح ✅ (الجدول، الدروس، المحاضرات، كل حاجة)');
       goTo('dashboard.html');
     }catch(err){ toast('الملف مش صالح، جرب ملف تاني'); }
   };
   reader.readAsText(file);
+}
+function timeSinceLabel(isoString){
+  if(!isoString) return null;
+  const diffMs = Date.now() - new Date(isoString).getTime();
+  const days = Math.floor(diffMs / 86400000);
+  if(days<=0) return 'النهاردة';
+  if(days===1) return 'من يوم واحد';
+  if(days<7) return `من ${days} أيام`;
+  const weeks = Math.floor(days/7);
+  if(weeks===1) return 'من أسبوع';
+  return `من ${weeks} أسابيع`;
 }
 function confirmResetData(){
   openModal(`
@@ -1639,6 +2065,18 @@ function initDashboardPage(){
   wireDashboardPage();
   renderDashboard();
   consumeFlash();
+  maybeNudgeBackup();
+}
+function maybeNudgeBackup(){
+  try{
+    if(sessionStorage.getItem('backupNudgeShown')) return;
+    const daysSince = state.lastBackupAt ? (Date.now()-new Date(state.lastBackupAt).getTime())/86400000 : Infinity;
+    const hasRealData = state.lessons.length || state.lectures.length || state.tasks.length || state.subjects.length;
+    if(daysSince > 14 && hasRealData){
+      sessionStorage.setItem('backupNudgeShown', '1');
+      setTimeout(()=> toast('💾 فكرة: خد نسخة احتياطية من بياناتك من الإعدادات، أحسن من إنها تضيع فجأة'), 1500);
+    }
+  }catch(e){}
 }
 
 function initStatsPage(){
@@ -1669,6 +2107,49 @@ function initRescuePage(){
   renderRescueScreen();
 }
 
+function initRankingPage(){
+  applyDarkMode(); registerServiceWorker();
+  renderRanking();
+}
+function rankRow(rank, entry, isMe){
+  const medal = rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':`#${rank}`;
+  return `<div class="entity-card" style="${isMe?'border-color:var(--primary); background:var(--primary-light);':''}">
+    <div class="entity-card-top">
+      <div>
+        <div class="entity-card-title">${medal} ${escapeHtml(entry.name||'طالب')}${isMe?' (أنت)':''}</div>
+        <div class="entity-card-meta">تقدّم المنهج: ${entry.progress||0}%</div>
+      </div>
+    </div>
+    <div class="bar-track" style="margin-top:8px;"><div class="bar-fill" style="width:${Math.max(0,Math.min(100,entry.progress||0))}%"></div></div>
+  </div>`;
+}
+async function renderRanking(){
+  const body = document.getElementById('ranking-body');
+  if(!body) return;
+  body.innerHTML = `<div class="empty-state"><span class="emoji">⏳</span>بنجيب الترتيب...</div>`;
+  try{
+    const res = await fetch('leaderboard.json', {cache:'no-store'});
+    if(!res.ok) throw new Error('missing');
+    const data = await res.json();
+    if(!Array.isArray(data) || !data.length){
+      body.innerHTML = `<div class="empty-state"><span class="emoji">🏆</span>لسه مفيش ترتيب متاح. لو حابب تدخل، صدّر تقدّمك من الإعدادات وابعته لمسؤول الترتيب.</div>`;
+      return;
+    }
+    const sorted = [...data].sort((a,b)=> (b.progress||0)-(a.progress||0));
+    const top10 = sorted.slice(0,10);
+    const myIndex = sorted.findIndex(e=> e.id === state.studentId);
+    let html = top10.map((e,i)=> rankRow(i+1, e, e.id===state.studentId)).join('');
+    if(myIndex >= 10){
+      html += `<div class="small-note" style="text-align:center; margin:12px 0;">• • •</div>` + rankRow(myIndex+1, sorted[myIndex], true);
+    } else if(myIndex === -1){
+      html += `<div class="info-box" style="margin-top:16px;">مش لاقيك في الترتيب — من الإعدادات دوس "صدّر تقدمي للترتيب" وابعت الملف لمسؤول الترتيب عشان تنضم.</div>`;
+    }
+    body.innerHTML = html;
+  }catch(e){
+    body.innerHTML = `<div class="empty-state"><span class="emoji">🏆</span>لسه مفيش ترتيب متاح دلوقتي.</div>`;
+  }
+}
+
 const PAGE_INIT = {
   index: initIndexPage,
   setup: initSetupPage,
@@ -1677,10 +2158,12 @@ const PAGE_INIT = {
   manage: initManagePage,
   settings: initSettingsPage,
   rescue: initRescuePage,
+  ranking: initRankingPage,
 };
 
 function bootApp(){
   wireGlobalChrome();
+  if(state.onboardingDone) restartAmbientReminders(); // تذكيرات المية والأذكار (لو المستخدم فعّلها قبل كده)
   const page = document.body.dataset.page;
   const fn = PAGE_INIT[page];
   if(fn) fn();
